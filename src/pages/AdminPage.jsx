@@ -1,0 +1,108 @@
+import { useMemo, useState } from 'react'
+import Icon from '../components/Icon.jsx'
+import StatCard from '../components/StatCard.jsx'
+
+export default function AdminPage({ photos, favoritesCount, onOpenPhoto, onDeletePhoto }) {
+  const [query, setQuery] = useState('')
+  const [activeFilter, setActiveFilter] = useState('All')
+  const uploadCount = photos.filter((photo) => photo.category === 'My uploads').length
+  const categories = [...new Set(photos.map((photo) => photo.category))]
+  const categoryCounts = categories.map((name) => ({
+    name,
+    count: photos.filter((photo) => photo.category === name).length,
+  }))
+  const filteredPhotos = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase()
+    return photos.filter((photo) => {
+      const matchesCategory = activeFilter === 'All' || photo.category === activeFilter
+      const matchesQuery =
+        !normalizedQuery ||
+        `${photo.title} ${photo.category} ${photo.location}`.toLowerCase().includes(normalizedQuery)
+      return matchesCategory && matchesQuery
+    })
+  }, [activeFilter, photos, query])
+
+  return (
+    <div className="admin-body">
+      <section className="admin-welcome">
+        <div>
+          <div className="date-line">GALLERY OVERVIEW <span className="date-sparkle">✳</span></div>
+          <h1>Admin dashboard<span className="wave">.</span></h1>
+          <p>Manage your collection and keep everything in its place.</p>
+        </div>
+        <span className="admin-badge"><Icon name="building" size={15} /> ADMIN VIEW</span>
+      </section>
+
+      <section className="stats-grid" aria-label="Gallery statistics">
+        <StatCard label="Total photos" value={photos.length} detail="Across your gallery" icon="photo" />
+        <StatCard label="Collections" value={categories.length} detail="Photo categories" icon="grid" tone="sand" />
+        <StatCard label="Favorites" value={favoritesCount} detail="Saved moments" icon="heart" tone="rose" />
+        <StatCard label="Your uploads" value={uploadCount} detail="Added by you" icon="upload" tone="blue" />
+      </section>
+
+      <div className="admin-panels">
+        <section className="admin-panel category-panel">
+          <div className="panel-heading">
+            <div><span className="section-eyebrow">HOW IT’S ORGANIZED</span><h2>Collections</h2></div>
+            <span className="panel-total">{categories.length} TOTAL</span>
+          </div>
+          {categoryCounts.length ? (
+            <div className="category-list">
+              {categoryCounts.map((category, index) => (
+                <div className="category-row" key={category.name}>
+                  <span className={`category-dot category-dot-${index % 4}`} />
+                  <span className="category-name">{category.name}</span>
+                  <div className="category-bar"><span style={{ width: `${Math.max(8, (category.count / Math.max(photos.length, 1)) * 100)}%` }} /></div>
+                  <strong>{category.count}</strong>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="admin-empty-copy">Add photos to start building collections.</p>
+          )}
+        </section>
+
+        <section className="admin-panel activity-panel">
+          <div className="panel-heading">
+            <div><span className="section-eyebrow">YOUR LIBRARY AT A GLANCE</span><h2>Quick notes</h2></div>
+            <span className="activity-icon"><Icon name="chart" size={19} /></span>
+          </div>
+          <div className="activity-note"><span className="note-mark">✳</span><p><strong>{photos.length} memories</strong> are tucked into your gallery.</p></div>
+          <div className="activity-note"><span className="note-mark">✳</span><p><strong>{categories.length} collections</strong> help keep things easy to find.</p></div>
+          <div className="activity-note"><span className="note-mark">✳</span><p><strong>{favoritesCount} favorites</strong> are close to your heart.</p></div>
+        </section>
+      </div>
+
+      <section className="admin-panel photo-management">
+        <div className="panel-heading management-heading">
+          <div><span className="section-eyebrow">YOUR COLLECTION, YOUR CALL</span><h2>Manage photos</h2></div>
+          <label className="admin-search"><Icon name="search" size={16} /><input type="search" placeholder="Search photos..." value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        </div>
+        <div className="filter-row">
+          {['All', ...categories].map((filter) => (
+            <button key={filter} className={`filter-chip ${activeFilter === filter ? 'selected' : ''}`} onClick={() => setActiveFilter(filter)}>{filter}</button>
+          ))}
+          <span className="filtered-count">{filteredPhotos.length} {filteredPhotos.length === 1 ? 'photo' : 'photos'}</span>
+        </div>
+        {filteredPhotos.length ? (
+          <div className="admin-photo-list">
+            {filteredPhotos.map((photo) => (
+              <article className="admin-photo-row" key={photo.id}>
+                <img src={photo.image} alt="" />
+                <div className="admin-photo-info"><strong>{photo.title}</strong><span>{photo.location}</span></div>
+                <span className="admin-photo-category">{photo.category}</span>
+                <div className="admin-photo-actions">
+                  <button className="icon-button" onClick={() => onOpenPhoto(photo)} aria-label={`Preview ${photo.title}`} title="Preview"><Icon name="eye" size={17} /></button>
+                  <button className="icon-button delete-action" onClick={() => onDeletePhoto(photo)} aria-label={`Delete ${photo.title}`} title="Delete photo"><Icon name="trash" size={17} /></button>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="admin-empty">No photos match that search.</div>
+        )}
+      </section>
+      <footer className="gallery-footer"><span>FOLIO ADMIN</span><span>YOUR GALLERY, BEAUTIFULLY KEPT <span className="footer-sparkle">✳</span></span></footer>
+    </div>
+  )
+}
