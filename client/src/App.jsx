@@ -87,8 +87,17 @@ const categories = [
   { name: 'Travel', icon: 'plane' },
 ]
 
+async function readApiResponse(response) {
+  const result = await response.json()
+  if (!response.ok) {
+    throw new Error(result.error || `Request failed with status ${response.status}.`)
+  }
+  return result
+}
+
 function App() {
   const [user, setUser] = useState(null)
+  const [loginMode, setLoginMode] = useState('user')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [photos, setPhotos] = useState(initialPhotos)
@@ -116,15 +125,80 @@ function App() {
     })
   }, [activeCategory, favorites, photos, search, showFavorites])
 
-  function signIn(event) {
-    event.preventDefault()
-    setUser({ name: email.split('@')[0] || 'Alex', email })
+  async function loadStoredPhotos() {
+    const response = await fetch('/api/photos')
+    const result = await readApiResponse(response)
+    const deletedIds = new Set(result.deletedIds.map(String))
+    const titleOverrides = result.titleOverrides
+    const basePhotos = initialPhotos
+      .filter((photo) => !deletedIds.has(String(photo.id)))
+      .map((photo) => ({
+        ...photo,
+        title: titleOverrides[String(photo.id)] || photo.title,
+      }))
+    const storedUploads = result.uploads.map((photo) => ({ ...photo, isPersisted: true }))
+
+    setPhotos((current) => [
+      ...storedUploads,
+      ...current.filter((photo) => photo.isLocalUpload),
+      ...basePhotos,
+    ])
   }
 
-  function signOut() {
-    setUser(null)
+  async function signIn(event) {
+    event.preventDefault()
+    setNotice('')
+    if (loginMode === 'admin') {
+      try {
+        const response = await fetch('/api/auth/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        })
+        const result = await readApiResponse(response)
+        setUser(result.user)
+        setActiveView('admin')
+        await loadStoredPhotos()
+      } catch (error) {
+        setNotice(error.message || 'Admin sign-in failed.')
+      }
+      return
+    }
+
+    setUser({ name: email.split('@')[0] || 'Alex', email, role: 'user' })
+    try {
+      await loadStoredPhotos()
+    } catch (error) {
+      setNotice(error.message || 'The gallery could not be loaded from the server.')
+    }
+  }
+
+  function changeLoginMode(mode) {
+    setLoginMode(mode)
     setEmail('')
     setPassword('')
+    setNotice('')
+  }
+
+  async function signOut() {
+    let logoutError = ''
+    if (user?.role === 'admin') {
+      try {
+        const response = await fetch('/api/auth/admin/logout', { method: 'POST' })
+        if (!response.ok) {
+          const result = await response.json()
+          throw new Error(result.error || `Logout failed with status ${response.status}.`)
+        }
+      } catch (error) {
+        logoutError = `Could not confirm server logout: ${error.message || 'request failed.'}`
+      }
+    }
+
+    setUser(null)
+    setLoginMode('user')
+    setEmail('')
+    setPassword('')
+    setNotice(logoutError)
     setActiveCategory('All photos')
     setShowFavorites(false)
     setSearch('')
@@ -139,37 +213,97 @@ function App() {
     )
   }
 
-  function deletePhoto(photo) {
-    setPhotos((current) => current.filter((item) => item.id !== photo.id))
-    setFavorites((current) => current.filter((id) => id !== photo.id))
-    if (selectedPhoto?.id === photo.id) setSelectedPhoto(null)
-    setNotice(`“${photo.title}” removed from your gallery.`)
-    window.setTimeout(() => setNotice(''), 3500)
+  async function deletePhoto(photo) {
+    try {
+      if (!photo.isLocalUpload) {
+        const response = await fetch(`/api/photos/${encodeURIComponent(photo.id)}`, {
+          method: 'DELETE',
+        })
+        if (!response.ok) {
+          const result = await response.json()
+          throw new Error(result.error || `Delete failed with status ${response.status}.`)
+        }
+      }
+      setPhotos((current) => current.filter((item) => item.id !== photo.id))
+      setFavorites((current) => current.filter((id) => id !== photo.id))
+      if (selectedPhoto?.id === photo.id) setSelectedPhoto(null)
+      setNotice(`“${photo.title}” removed from your gallery.`)
+      window.setTimeout(() => setNotice(''), 3500)
+    } catch (error) {
+      setNotice(error.message || 'Photo could not be deleted.')
+    }
   }
 
-  function uploadPhotos(event) {
-    const files = Array.from(event.target.files || [])
+  async function renamePhoto(photoId, title) {
+    try {
+      const photo = photos.find((item) => item.id === photoId)
+      if (!photo?.isLocalUpload) {
+        const response = await fetch(`/api/photos/${encodeURIComponent(photoId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title }),
+        })
+        await readApiResponse(response)
+      }
+      setPhotos((current) =>
+        current.map((item) => (item.id === photoId ? { ...item, title } : item)),
+      )
+      setSelectedPhoto((current) =>
+        current?.id === photoId ? { ...current, title } : current,
+      )
+      setNotice('Photo name updated.')
+      window.setTimeout(() => setNotice(''), 3500)
+      return true
+    } catch (error) {
+      setNotice(error.message || 'Photo name could not be updated.')
+      return false
+    }
+  }
+
+  async function uploadPhotos(event) {
+    const input = event.target
+    const files = Array.from(input.files || [])
     const imageFiles = files.filter((file) => file.type.startsWith('image/'))
     if (imageFiles.length === 0) {
       setNotice('Choose an image file to add to your gallery.')
-      event.target.value = ''
+      input.value = ''
+      return
+    }
+    if (user.role === 'admin' && imageFiles.length > 10) {
+      setNotice('You can upload up to 10 photos at a time.')
+      input.value = ''
       return
     }
 
-    const newPhotos = imageFiles.map((file, index) => ({
-      id: `${Date.now()}-${index}`,
-      title: file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '),
-      category: 'My uploads',
-      location: 'Just added',
-      image: URL.createObjectURL(file),
-      size: '',
-    }))
-    setPhotos((current) => [...newPhotos, ...current])
-    setActiveCategory('All photos')
-    setShowFavorites(false)
-    setNotice(`${imageFiles.length} photo${imageFiles.length === 1 ? '' : 's'} added to your gallery.`)
-    event.target.value = ''
-    window.setTimeout(() => setNotice(''), 3500)
+    try {
+      let newPhotos
+      if (user.role === 'admin') {
+        const formData = new FormData()
+        imageFiles.forEach((file) => formData.append('photos', file))
+        const response = await fetch('/api/photos', { method: 'POST', body: formData })
+        const result = await readApiResponse(response)
+        newPhotos = result.photos.map((photo) => ({ ...photo, isPersisted: true }))
+      } else {
+        newPhotos = imageFiles.map((file, index) => ({
+          id: `${Date.now()}-${index}`,
+          title: file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '),
+          category: 'My uploads',
+          location: 'Just added',
+          image: URL.createObjectURL(file),
+          size: '',
+          isLocalUpload: true,
+        }))
+      }
+      setPhotos((current) => [...newPhotos, ...current])
+      setActiveCategory('All photos')
+      setShowFavorites(false)
+      setNotice(`${imageFiles.length} photo${imageFiles.length === 1 ? '' : 's'} added to your gallery.`)
+      window.setTimeout(() => setNotice(''), 3500)
+    } catch (error) {
+      setNotice(error.message || 'Photos could not be uploaded.')
+    } finally {
+      input.value = ''
+    }
   }
 
   if (!user) {
@@ -198,15 +332,33 @@ function App() {
             <span className="login-helper">New around here? <span>Your gallery is waiting.</span></span>
           </div>
           <div className="login-content">
-            <div className="login-kicker">WELCOME BACK</div>
-            <h2>Sign in to your<br />little corner.</h2>
-            <p className="login-description">Pick up right where your memories left off.</p>
+            <div className="login-mode-switch" role="group" aria-label="Choose sign-in type">
+              <button
+                className={`login-mode-option ${loginMode === 'user' ? 'selected' : ''}`}
+                type="button"
+                aria-pressed={loginMode === 'user'}
+                onClick={() => changeLoginMode('user')}
+              >
+                User
+              </button>
+              <button
+                className={`login-mode-option ${loginMode === 'admin' ? 'selected' : ''}`}
+                type="button"
+                aria-pressed={loginMode === 'admin'}
+                onClick={() => changeLoginMode('admin')}
+              >
+                Admin
+              </button>
+            </div>
+            <div className="login-kicker">{loginMode === 'admin' ? 'ADMINISTRATOR ACCESS' : 'WELCOME BACK'}</div>
+            <h2>{loginMode === 'admin' ? <>Admin sign in to<br />your dashboard.</> : <>Sign in to your<br />little corner.</>}</h2>
+            <p className="login-description">{loginMode === 'admin' ? 'Sign in with your administrator account.' : 'Pick up right where your memories left off.'}</p>
             <form className="login-form" onSubmit={signIn}>
-              <label htmlFor="email">Email address</label>
+              <label htmlFor="email">{loginMode === 'admin' ? 'Admin email address' : 'Email address'}</label>
               <input
                 id="email"
                 type="email"
-                placeholder="you@example.com"
+                placeholder={loginMode === 'admin' ? 'admin@folio.com' : 'you@example.com'}
                 autoComplete="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
@@ -225,9 +377,9 @@ function App() {
                 onChange={(event) => setPassword(event.target.value)}
                 required
               />
-              <button className="primary-button login-submit" type="submit">Enter your gallery <Icon name="arrow" size={17} /></button>
+              <button className="primary-button login-submit" type="submit">{loginMode === 'admin' ? 'Enter admin dashboard' : 'Enter your gallery'} <Icon name="arrow" size={17} /></button>
             </form>
-            <div className="demo-note"><span className="demo-dot" /> Demo access — use any email and password.</div>
+            <div className="demo-note"><span className="demo-dot" /> {loginMode === 'admin' ? 'Admin demo access — use your administrator credentials.' : 'Demo access — use any email and password.'}</div>
             {notice && <p className="form-notice" role="status">{notice}</p>}
           </div>
           <div className="login-bottom"><span>MADE FOR THE MOMENTS THAT MATTER</span><span>© FOLIO 2024</span></div>
@@ -293,13 +445,15 @@ function App() {
             <span className="nav-count">{favorites.length}</span>
           </button>
           <div className="nav-divider" />
-          <button
-            className={`nav-item admin-nav-item ${activeView === 'admin' ? 'active' : ''}`}
-            onClick={() => setActiveView('admin')}
-          >
-            <Icon name="building" size={18} />
-            <span>Admin dashboard</span>
-          </button>
+          {user.role === 'admin' && (
+            <button
+              className={`nav-item admin-nav-item ${activeView === 'admin' ? 'active' : ''}`}
+              onClick={() => setActiveView('admin')}
+            >
+              <Icon name="building" size={18} />
+              <span>Admin dashboard</span>
+            </button>
+          )}
         </nav>
         <div className="sidebar-bottom">
           <div className="storage-card">
@@ -323,13 +477,17 @@ function App() {
             <button className="avatar top-avatar" title={`${firstName}’s account`}>{firstName.slice(0, 1)}</button>
           </div>
         </header>
+        <input ref={uploadRef} className="visually-hidden" type="file" accept="image/*" multiple onChange={uploadPhotos} />
 
-        {activeView === 'admin' ? (
+        {activeView === 'admin' && user.role === 'admin' ? (
           <AdminPage
             photos={photos}
             favoritesCount={favorites.length}
             onOpenPhoto={setSelectedPhoto}
             onDeletePhoto={deletePhoto}
+            onRenamePhoto={renamePhoto}
+            onUploadClick={() => uploadRef.current?.click()}
+            onLogout={signOut}
           />
         ) : <div className="gallery-body">
           <section className="welcome-row">
@@ -339,7 +497,6 @@ function App() {
               <p>Every photo has a little story. Here are yours.</p>
             </div>
             <button className="primary-button upload-button" onClick={() => uploadRef.current?.click()}><Icon name="upload" size={17} /> Add photos</button>
-            <input ref={uploadRef} className="visually-hidden" type="file" accept="image/*" multiple onChange={uploadPhotos} />
           </section>
 
           <section className="collection-banner">

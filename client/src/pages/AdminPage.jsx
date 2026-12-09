@@ -2,9 +2,20 @@ import { useMemo, useState } from 'react'
 import Icon from '../components/Icon.jsx'
 import StatCard from '../components/StatCard.jsx'
 
-export default function AdminPage({ photos, favoritesCount, onOpenPhoto, onDeletePhoto }) {
+export default function AdminPage({
+  photos,
+  favoritesCount,
+  onOpenPhoto,
+  onDeletePhoto,
+  onRenamePhoto,
+  onUploadClick,
+  onLogout,
+}) {
   const [query, setQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState('All')
+  const [editingPhotoId, setEditingPhotoId] = useState(null)
+  const [editingTitle, setEditingTitle] = useState('')
+  const [titleError, setTitleError] = useState('')
   const uploadCount = photos.filter((photo) => photo.category === 'My uploads').length
   const categories = [...new Set(photos.map((photo) => photo.category))]
   const categoryCounts = categories.map((name) => ({
@@ -22,6 +33,26 @@ export default function AdminPage({ photos, favoritesCount, onOpenPhoto, onDelet
     })
   }, [activeFilter, photos, query])
 
+  function startEditing(photo) {
+    setEditingPhotoId(photo.id)
+    setEditingTitle(photo.title)
+    setTitleError('')
+  }
+
+  async function saveTitle(event, photo) {
+    event.preventDefault()
+    const title = editingTitle.trim()
+    if (!title) {
+      setTitleError('Enter a photo name.')
+      return
+    }
+
+    const saved = await onRenamePhoto(photo.id, title)
+    if (!saved) return
+    setEditingPhotoId(null)
+    setTitleError('')
+  }
+
   return (
     <div className="admin-body">
       <section className="admin-welcome">
@@ -30,7 +61,15 @@ export default function AdminPage({ photos, favoritesCount, onOpenPhoto, onDelet
           <h1>Admin dashboard<span className="wave">.</span></h1>
           <p>Manage your collection and keep everything in its place.</p>
         </div>
-        <span className="admin-badge"><Icon name="building" size={15} /> ADMIN VIEW</span>
+        <div className="admin-welcome-actions">
+          <button className="primary-button upload-button" onClick={onUploadClick} aria-label="Add photos" title="Add photos">
+            <Icon name="upload" size={17} /> Add photos
+          </button>
+          <button className="admin-logout-button" onClick={onLogout}>
+            <Icon name="logout" size={16} /> Log out
+          </button>
+          <span className="admin-badge"><Icon name="building" size={15} /> ADMIN VIEW</span>
+        </div>
       </section>
 
       <section className="stats-grid" aria-label="Gallery statistics">
@@ -89,10 +128,48 @@ export default function AdminPage({ photos, favoritesCount, onOpenPhoto, onDelet
             {filteredPhotos.map((photo) => (
               <article className="admin-photo-row" key={photo.id}>
                 <img src={photo.image} alt="" />
-                <div className="admin-photo-info"><strong>{photo.title}</strong><span>{photo.location}</span></div>
+                <div className="admin-photo-info">
+                  {editingPhotoId === photo.id ? (
+                    <>
+                      <form className="admin-photo-edit-form" onSubmit={(event) => saveTitle(event, photo)}>
+                        <input
+                          type="text"
+                          aria-label={`Photo name for ${photo.title}`}
+                          value={editingTitle}
+                          onChange={(event) => setEditingTitle(event.target.value)}
+                          autoFocus
+                        />
+                        <button className="icon-button" type="submit" aria-label="Save photo name" title="Save">
+                          <Icon name="check" size={16} />
+                        </button>
+                        <button
+                          className="icon-button"
+                          type="button"
+                          aria-label="Cancel editing photo name"
+                          title="Cancel"
+                          onClick={() => {
+                            setEditingPhotoId(null)
+                            setTitleError('')
+                          }}
+                        >
+                          <Icon name="close" size={16} />
+                        </button>
+                      </form>
+                      {titleError && <span className="admin-photo-edit-error" role="alert">{titleError}</span>}
+                    </>
+                  ) : (
+                    <>
+                      <strong>{photo.title}</strong>
+                      <span>{photo.location}</span>
+                    </>
+                  )}
+                </div>
                 <span className="admin-photo-category">{photo.category}</span>
                 <div className="admin-photo-actions">
                   <button className="icon-button" onClick={() => onOpenPhoto(photo)} aria-label={`Preview ${photo.title}`} title="Preview"><Icon name="eye" size={17} /></button>
+                  {editingPhotoId !== photo.id && (
+                    <button className="icon-button" onClick={() => startEditing(photo)} aria-label={`Edit ${photo.title}`} title="Edit name"><Icon name="edit" size={17} /></button>
+                  )}
                   <button className="icon-button delete-action" onClick={() => onDeletePhoto(photo)} aria-label={`Delete ${photo.title}`} title="Delete photo"><Icon name="trash" size={17} /></button>
                 </div>
               </article>
