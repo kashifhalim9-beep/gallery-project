@@ -1,88 +1,144 @@
 # Folio Photo Gallery
 
-Folio is a photo gallery with a React/Vite client and an Express API backed by MongoDB. Admins can upload, rename, and delete photos. The API stores uploaded images in MongoDB GridFS.
+A calm, personal photo gallery built with React, Vite, Express, and MongoDB Atlas. Admins can upload, rename, preview, and delete photos; uploaded images are stored in MongoDB GridFS.
 
-## Requirements
+<p align="center">
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#commands">Commands</a> ·
+  <a href="#features-and-storage">Features</a>
+</p>
 
-- Node.js and npm
-- A MongoDB database (local or hosted)
+<details>
+<summary><strong>Contents</strong></summary>
 
-## Configure the server
+- [Screenshots](#screenshots)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Commands](#commands)
+- [Features and storage](#features-and-storage)
+- [Security notes](#security-notes)
 
-From the repository root, copy the example environment file:
+</details>
+
+## Screenshots
+
+Open a section to preview that part of the app. Screenshots use the built-in sample photo; personal uploads are excluded.
+
+<details>
+<summary>Sign-in page</summary>
+<br>
+<img src="docs/screenshots/login.png" alt="Folio user and admin sign-in screen" width="100%">
+</details>
+
+<details>
+<summary>User gallery</summary>
+<br>
+<img src="docs/screenshots/gallery.png" alt="Folio photo gallery" width="100%">
+</details>
+
+<details>
+<summary>Admin dashboard</summary>
+<br>
+<img src="docs/screenshots/admin-dashboard.png" alt="Folio admin dashboard and gallery statistics" width="100%">
+</details>
+
+<details>
+<summary>Admin photo management</summary>
+<br>
+<img src="docs/screenshots/admin-photos.png" alt="Admin photo search, preview, edit, and delete controls" width="100%">
+</details>
+
+## Quick start
+
+### 1. Configure MongoDB
+
+Create a MongoDB Atlas cluster and database user. Allow your development machine's IP address in Atlas Network Access.
+
+Copy the example environment file from the repository root:
 
 ```powershell
 Copy-Item server\.env.example server\.env
 ```
 
-Edit `server\.env` and set:
+Edit `server\.env` and set your Atlas connection string, admin email, a private admin password of at least 12 characters, and a random session secret of at least 32 characters. Keep this file private; Git ignores it.
 
-| Variable | Required | Description |
-| --- | --- | --- |
-| `MONGODB_URI` | Yes | MongoDB connection URI |
-| `ADMIN_EMAIL` | Yes | Email used for admin sign-in |
-| `ADMIN_PASSWORD` | Yes | Password used for admin sign-in |
-| `ADMIN_SESSION_SECRET` | Yes | Unique random secret, at least 32 characters |
-| `MONGODB_DATABASE` | No | Database name; defaults to `folio_gallery` |
-| `PORT` | No | API port; defaults to `3001` |
-
-You can generate a session secret with:
+Generate a session secret with:
 
 ```powershell
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Keep `server\.env` private; it is excluded from Git.
-
-## Install dependencies
-
-Run these commands from the repository root:
+### 2. Install dependencies
 
 ```powershell
 npm install --prefix server
 npm install --prefix client
 ```
 
-## Run in development
+### 3. Start the app
 
-Start the API from the repository root in one terminal:
+Open two terminals at the repository root.
+
+**Terminal 1 — API server:**
 
 ```powershell
 npm run server
 ```
 
-Start the Vite client from the repository root in a second terminal:
+**Terminal 2 — frontend:**
 
 ```powershell
 npm run client
 ```
 
-Open the local URL printed by Vite. The client proxies `/api` requests to the API on port `3001`. Both processes need to be running for admin sign-in and server-backed photo operations.
+Open the local URL printed by Vite. The API listens on port `3001`, and the frontend proxies `/api` requests to it. Both processes must be running for admin sign-in and database-backed photo management.
 
-## Sign in
+## Configuration
 
-- **Admin:** Select **Admin** on the login screen and use the `ADMIN_EMAIL` and `ADMIN_PASSWORD` values from `server\.env`.
-- **User demo:** Select **User** and enter any valid email and a password. User authentication is currently a demo flow; user uploads are kept in the browser and are not saved to MongoDB.
+| Variable | Required | Description |
+| --- | :---: | --- |
+| `MONGODB_URI` | Yes | MongoDB Atlas connection string |
+| `ADMIN_EMAIL` | Yes | Admin sign-in email |
+| `ADMIN_PASSWORD` | Yes | Private password, at least 12 characters |
+| `ADMIN_SESSION_SECRET` | Yes | Random session-signing secret, at least 32 characters |
+| `MONGODB_DATABASE` | No | Database name; defaults to `folio_gallery` |
+| `PORT` | No | API port; defaults to `3001` |
 
-Admin sessions are authenticated by the server. Admin photo uploads, title changes, and deletions are stored in MongoDB.
+## Commands
 
-## Build and run the production server
+Run commands from the repository root:
 
-Build the client, then start the server:
+| Command | Purpose |
+| --- | --- |
+| `npm run client` | Start the Vite frontend |
+| `npm run server` | Start the API in watch mode |
+| `npm run build` | Build the frontend for production |
+| `npm run start:server` | Start the API and serve `client\dist` if built |
+| `npm run preview` | Preview the production frontend build |
+| `npm run lint` | Lint the frontend |
+
+The aliases `npm run dev` and `npm run dev:server` are also available.
+
+For production, build the client before starting the server:
 
 ```powershell
 npm run build
 npm run start:server
 ```
 
-When `client\dist` exists, the server serves the built client as well as the API.
+## Features and storage
 
-## Other commands
+- **User demo sign-in:** accepts any valid email and password. User accounts and favorites are not persisted.
+- **Admin sign-in:** authenticated by the server using the credentials in `server\.env`.
+- **Photo management:** admins can upload images, rename titles, preview photos, and delete photos.
+- **Persistent storage:** uploaded image files are stored in MongoDB GridFS; photo records, title changes, and deletions are stored in MongoDB.
+- **Upload limits:** up to 10 images per request, with a 10 MB maximum per image.
+- **Sample gallery:** starter images use their existing remote image URLs.
 
-```powershell
-npm run lint
-npm run build
-npm run start:server
-```
+## Security notes
 
-`npm run dev` and `npm run dev:server` remain available as aliases for `npm run client` and `npm run server`.
+- Never commit or share `server\.env`; it contains database and admin credentials.
+- Do not use a public or demo password in a deployed environment.
+- Admin credentials are configured on the server and are not included in the frontend bundle.
